@@ -2,7 +2,7 @@
 
 A simple time clock and schedule for caregivers. Clock in and out, add missed shifts, plan repeating shifts and time off, see scheduled vs worked hours, and download a timesheet (CSV).
 
-**Open the app:** https://bnet46278.github.io/care-hours/ (code: https://github.com/bnet46278/care-hours)
+**Open the app:** https://bnet46278.github.io/care-hours/ (React version: https://bnet46278.github.io/care-hours/react/; code: https://github.com/bnet46278/care-hours)
 
 It works two ways:
 
@@ -31,10 +31,11 @@ It works two ways:
 | `setup.sql` | Creates the database tables and the access rules |
 | `sw.js` | Lets the app open without internet. List any new file in `FILES`. `VERSION` goes up by itself (see below) |
 | `.github/workflows/bump-version.yml` | Raises `VERSION` in `sw.js` by one each time app files reach the main branch, such as when a pull request is merged. Changes to only tests, the READMEs or `setup.sql` don't raise it |
+| `.github/workflows/pages.yml` | Publishes the site on GitHub Pages: the classic app as it is, and the React version built into `react/`. Runs on each change to main and after the version is raised. Needs **Settings → Pages → Source: GitHub Actions** |
 | `manifest.json`, `*.png` | The home-screen name and icon |
 | `tests/` | Automated Playwright tests. See `tests/README.md` |
 | `tests-ts/` | The same tests in TypeScript. See `tests-ts/README.md` |
-| `react/` | A React version of the app, with sign-in, sync, sharing and the payer screens. See `react/README.md` |
+| `react/` | A React version of the app, with sign-in, sync, sharing and the payer screens. Published, built, at `/react/` on the site. See `react/README.md` |
 
 The scripts are plain browser scripts with no build step. They share one set of names, so the order they're listed in `index.html` matters: helpers first, `app.js` last.
 
