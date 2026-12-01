@@ -2,6 +2,8 @@
 
 Automated tests that open Care Hours in a real browser and use it the way a caregiver or a payer would.
 
+There's also a TypeScript copy of these tests in [`../tests-ts`](../tests-ts/README.md). Both run on GitHub, so a change to a test here needs the same change there.
+
 **Your real data is never touched.** The tests replace Supabase with a fake database in memory that follows the same access rules as `setup.sql`, and they block any request to your real Supabase project. Each test starts with an empty database.
 
 **The date is frozen** at Wednesday, Nov 4, 2026, 8:00 PM New York time, so "this week" is always Mon Nov 2 to Sun Nov 8, whatever day you run them.
@@ -31,7 +33,7 @@ To run one file or one test: `npx playwright test specs/schedule.spec.js`, or `n
 
 ## On GitHub
 
-The **Tests** workflow (`.github/workflows/tests.yml`) runs every test three ways on GitHub's computers: Chrome at a phone-sized window, Safari's engine on an iPhone, and Chrome on an Android phone (Pixel 7), for every pull request and every change to `main`. Each pull request shows a green check or a red cross for each. To run it by hand, open the repository's **Actions** tab, pick **Tests**, and click **Run workflow**. Each run keeps its report, with screenshots of anything that failed, under **Artifacts** for 14 days.
+The **Tests** workflow (`.github/workflows/tests.yml`) runs every test three ways on GitHub's computers (and the TypeScript copy the same way): Chrome at a phone-sized window, Safari's engine on an iPhone, and Chrome on an Android phone (Pixel 7), for every pull request and every change to `main`. Each pull request shows a green check or a red cross for each. To run it by hand, open the repository's **Actions** tab, pick **Tests**, and click **Run workflow**. Each run keeps its report, with screenshots of anything that failed, under **Artifacts** for 14 days.
 
 ## What's covered
 

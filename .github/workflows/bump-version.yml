@@ -1,5 +1,5 @@
 # Raises VERSION in sw.js by one each time app files reach the main branch (for example when a pull request is
-# merged), so phones replace their saved offline copy of the app. Changes to only tests, the READMEs, setup.sql
+# merged), so phones replace their saved offline copy of the app. Changes to only tests (tests and tests-ts), the READMEs, setup.sql
 # or this folder don't raise it, and neither does a push that already changed VERSION by hand. Pushing the new
 # VERSION starts GitHub Pages publishing by itself.
 name: Bump app version
@@ -9,6 +9,7 @@ on:
     branches: [main]
     paths-ignore:
       - "tests/**"
+      - "tests-ts/**"
       - "**/*.md"
       - "setup.sql"
       - ".github/**"

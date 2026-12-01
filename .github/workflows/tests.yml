@@ -1,5 +1,6 @@
 # Runs the automated tests on GitHub's computers: Chrome's engine at a phone-sized window, Safari's engine
-# with an iPhone screen, and Chrome as on an Android phone (Pixel 7). Runs on every pull request, on every change to main, and from the Actions tab
+# with an iPhone screen, and Chrome as on an Android phone (Pixel 7). Both copies of the tests run on each:
+# tests (JavaScript) and tests-ts (TypeScript, which is also type-checked). Runs on every pull request, on every change to main, and from the Actions tab
 # (Run workflow). The report, with screenshots of anything that failed, is saved with each run.
 name: Tests
 
@@ -18,25 +19,27 @@ concurrency:
 
 jobs:
   test:
-    name: ${{ matrix.name }}
+    name: ${{ matrix.name }}${{ matrix.suite == 'tests-ts' && ' · TypeScript' || '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
+        suite: [tests, tests-ts]
+        project: [chromium, iphone, android]
         include:
-          - name: Chrome (phone size)
-            project: chromium
+          - project: chromium
+            name: Chrome (phone size)
             browser: chromium
-          - name: iPhone (Safari)
-            project: iphone
+          - project: iphone
+            name: iPhone (Safari)
             browser: webkit
-          - name: Android (Chrome)
-            project: android
+          - project: android
+            name: Android (Chrome)
             browser: chromium
     defaults:
       run:
-        working-directory: tests
+        working-directory: ${{ matrix.suite }}
     steps:
       - uses: actions/checkout@v5
 
@@ -44,10 +47,14 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: tests/package-lock.json
+          cache-dependency-path: ${{ matrix.suite }}/package-lock.json
 
       - name: Install the test tools
         run: npm ci
+
+      - name: Type-check the TypeScript tests
+        if: matrix.suite == 'tests-ts'
+        run: npm run typecheck
 
       - name: Install the browser
         run: npx playwright install --with-deps ${{ matrix.browser }}
@@ -61,6 +68,6 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v6
         with:
-          name: report-${{ matrix.project }}
-          path: tests/playwright-report/
+          name: report-${{ matrix.suite }}-${{ matrix.project }}
+          path: ${{ matrix.suite }}/playwright-report/
           retention-days: 14

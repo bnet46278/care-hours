@@ -33,6 +33,7 @@ It works two ways:
 | `.github/workflows/bump-version.yml` | Raises `VERSION` in `sw.js` by one each time app files reach the main branch, such as when a pull request is merged. Changes to only tests, the READMEs or `setup.sql` don't raise it |
 | `manifest.json`, `*.png` | The home-screen name and icon |
 | `tests/` | Automated Playwright tests. See `tests/README.md` |
+| `tests-ts/` | The same tests in TypeScript. See `tests-ts/README.md` |
 
 The scripts are plain browser scripts with no build step. They share one set of names, so the order they're listed in `index.html` matters: helpers first, `app.js` last.
 

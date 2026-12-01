@@ -1,0 +1,22 @@
+{
+  "name": "care-hours-tests-ts",
+  "private": true,
+  "type": "module",
+  "description": "The Care Hours tests, in TypeScript. The same tests as ../tests: they run the app in a real browser against a fake online database, so your real data is never touched.",
+  "scripts": {
+    "test": "playwright test --project=chromium",
+    "test:iphone": "playwright test --project=iphone",
+    "test:android": "playwright test --project=android",
+    "test:all": "playwright test",
+    "test:ui": "playwright test --project=chromium --ui",
+    "typecheck": "tsc",
+    "report": "playwright show-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "@types/node": "22.20.7",
+    "jspdf": "2.5.2",
+    "jspdf-autotable": "3.8.4",
+    "typescript": "5.9.3"
+  }
+}
