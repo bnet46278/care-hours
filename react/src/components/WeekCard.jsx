@@ -2,6 +2,8 @@
 import { useEffect, useState } from "react";
 import { pc } from "../store.jsx";
 import { useUi } from "../ui.jsx";
+import { useLook, cc } from "../look.jsx";
+import HeldNote from "./HeldNote.jsx";
 import { usePeriod } from "../usePeriod.js";
 import { occurrences, schedHours } from "../lib/schedule.js";
 import { maxAhead, periodTitle } from "../lib/period.js";
@@ -12,6 +14,7 @@ const RANGES = [["week", "Week"], ["2weeks", "2 weeks"], ["month", "Month"]];
 export default function WeekCard() {
   const ui = useUi();
   const { R, occ, inRange } = usePeriod();
+  const look = useLook();
   const { rangeMode, offset, showShifts: W, showSched: S, selDay } = ui;
   // Totals with a shift on the clock keep counting.
   const [, tick] = useState(0);
@@ -28,12 +31,14 @@ export default function WeekCard() {
   const atMax = offset >= maxAhead(rangeMode, S);
   const max = Math.max(8 * HOUR, ...(W ? workedByDay : []), ...(S ? schedByDay : []));
 
-  // Hours on day d, worked or scheduled, in parts by patient.
+  // Hours on day d, worked or scheduled, in parts by patient on caregiver screens and by caregiver on payer
+  // screens (by patient there too when one caregiver shows, caring for 2 or more patients).
   const parts = (d, sched) => {
     const m = new Map();
+    const byPat = !look.ro || look.byPatient;
     const add = (x, ms) => {
-      const k = samePerson(x.person);
-      if (!m.has(k)) m.set(k, { key: k, name: x.person, cls: pc(x.person), ms: 0 });
+      const k = byPat ? samePerson(x.person) : x.owner, name = byPat ? look.patientName(x) : look.cgName(x.owner);
+      if (!m.has(k)) m.set(k, { key: k, name, cls: look.tint(x), ms: 0 });
       m.get(k).ms += ms;
     };
     if (sched) occ.forEach(o => { if (o.kind !== "off" && !o.cancelled && sameDay(new Date(o.start), d)) add(o, o.end - o.start); });
@@ -72,6 +77,7 @@ export default function WeekCard() {
       <div className="total"><b className="num">{total ? dur(total) : "0h"}</b>
         <span>{(total / HOUR).toFixed(2)} hours {W ? "worked" : "scheduled"} · {shortFmt.format(R.start)}–{shortFmt.format(days[days.length - 1])}</span></div>
       {(W ? scheduled > 0 : worked > 0) && <div className="vs">{W ? <>Scheduled: <b>{hrs(scheduled)}</b></> : <>Worked: <b>{hrs(worked)}</b></>}</div>}
+      <HeldNote R={R} />
       <div className={`bars r-${rangeMode}${W && S ? " duo" : ""}`}>
         {cal && WEEK_ORDER.map(n => <div key={"h" + n} className="dow">{dayShort(n)}</div>)}
         {blanks(lead, "a")}
@@ -96,43 +102,55 @@ export default function WeekCard() {
 // The day tapped in the chart: what was worked and what was scheduled.
 function DayDetail() {
   const ui = useUi();
+  const look = useLook();
   const { R, shifts, sched } = usePeriod();
-  const { selDay, showShifts, showSched, myPatient } = ui;
+  const { selDay, showShifts, showSched, myPatient, sharedCaregiver } = ui;
+  const ro = look.ro;
   if (!selDay || parseDate(selDay) < R.start || parseDate(selDay) >= R.end) return null;
   const d = parseDate(selDay), ds = d.getTime(), de = addDays(d, 1).getTime();
   const worked = shifts.filter(s => sameDay(new Date(s.start), d)).sort((a, b) => a.start - b.start);
   const occ = occurrences(sched, ds - DAY, de).filter(o => o.kind === "off" ? (o.start < de && o.end > ds) : sameDay(new Date(o.start), d));
   const wMs = worked.reduce((t, s) => t + (endOf(s) - s.start), 0), sMs = schedHours(occ);
   const range = (a, b) => `${tFmt.format(new Date(a))} – ${b ? tFmt.format(new Date(b)) : "now"}${b && !sameDay(new Date(a), new Date(b)) ? " (next day)" : ""}`;
-  const pname = x => <><span className="dot"></span><b>{x.person || "No patient"}</b></>;
-  // Who this day is about, right after the date.
+  // Payers: the patient's square chip and the caregiver's dot, each when color coded.
+  const pname = x => ro ? <look.PatientTag name={look.patientName(x)} /> : <><span className="dot"></span><b>{x.person || "No patient"}</b></>;
+  const by = x => ro && <> · <look.CaregiverTag id={x.owner} before="by " /></>;
+  // Who this day is about, right after the date: patients for caregivers, caregivers for payers.
   const who = new Map();
-  for (const x of [...worked, ...occ]) if (x.kind !== "off" && x.person && !who.has(samePerson(x.person))) who.set(samePerson(x.person), x.person);
-  if (!who.size && myPatient !== "all") who.set(myPatient, myPatient);
-  const names = [...who.values()].sort((a, b) => a.localeCompare(b));
+  const note = (key, name, cls, sq) => { if (key && !who.has(key)) who.set(key, { key, name, cls, sq }); };
+  for (const x of [...worked, ...occ]) {
+    if (ro && !look.byPatient) note(x.owner, look.cgName(x.owner), look.colorCgs ? cc(x.owner) : "");
+    else if (x.kind !== "off" && x.person) note(samePerson(x.person), look.patientName(x), ro ? look.ppc(look.patientName(x)) : pc(x.person), ro);
+  }
+  if (!who.size && !ro && myPatient !== "all") note(myPatient, myPatient, pc(myPatient));
+  if (!who.size && ro && sharedCaregiver !== "all" && !look.byPatient) note(sharedCaregiver, look.cgName(sharedCaregiver), look.colorCgs ? cc(sharedCaregiver) : "");
+  const names = [...who.values()].sort((a, b) => a.name.localeCompare(b.name));
 
   return (
     <div className="daydetail">
       <div className="rowline"><h3>{dayFmt.format(d)}{names.length > 0 && <> <span className="whosep">·</span> <span className="whos">
-        {names.map(n => <span key={n} className={`who${pc(n)}`}><span className="dot"></span>{n}</span>)}</span></>}</h3>
+        {names.map(w => <span key={w.key} className={`who${w.cls}`}><span className={`dot${w.sq ? " sq" : ""}`}></span>{w.name}</span>)}</span></>}</h3>
         <button type="button" className="link" onClick={() => ui.setSelDay(null)}>Close</button></div>
       <p className="vs">Worked <b>{hrs(wMs)}</b> · Scheduled <b>{hrs(sMs)}</b></p>
       {showShifts && <><span className="label">Worked</span>
         {worked.length ? worked.map(s => (
-          <div key={s.id} className={`occ tinted${pc(s.person)}`}><div className="range">{range(s.start, s.end)}</div><div className="dur">{dur(endOf(s) - s.start)}</div>
-            <div className="meta">{pname(s)}{s.note ? " · " + s.note : ""}{!s.end ? " · on the clock" : ""}</div></div>))
+          <div key={(s.owner || "") + s.id} className={`occ tinted${look.tint(s)}`}><div className="range">{range(s.start, s.end)}</div><div className="dur">{dur(endOf(s) - s.start)}</div>
+            <div className="meta">{pname(s)}{by(s)}{s.note ? " · " + s.note : ""}{!s.end ? " · on the clock" : ""}</div></div>))
           : <p className="hint">No shifts logged.</p>}</>}
       {showSched && <><span className="label">Scheduled</span>
         {occ.length ? occ.map(o => {
           if (o.kind === "off") {
             const a = Math.max(o.start, ds), b = Math.min(o.end, de);
             const when = a === ds && b === de ? "All day" : `${tFmt.format(new Date(a))} – ${b === de ? "midnight" : tFmt.format(new Date(b))}`;
-            return <div key={o.e.id + o.start} className="occ off"><div className="range">{when}</div><div className="dur"></div><div className="meta"><span className="pill">Time off</span></div></div>;
+            return ro
+              ? <div key={o.owner + o.e.id + o.start} className={`occ off tinted${look.byPatient ? "" : cc(o.owner)}`}><div className="range">{when}</div><div className="dur"></div>
+                  <div className="meta"><look.CaregiverTag id={o.owner} /> unavailable</div></div>
+              : <div key={o.e.id + o.start} className="occ off"><div className="range">{when}</div><div className="dur"></div><div className="meta"><span className="pill">Time off</span></div></div>;
           }
           return (
-            <div key={o.e.id + o.start} className={`occ tinted${pc(o.person)}${o.cancelled ? " cancel" : ""}`}><div className="range">{range(o.start, o.end)}</div><div className="dur">{dur(o.end - o.start)}</div>
-              <div className="meta">{pname(o)} · {o.e.kind === "weekly" ? `Repeats ${daysLabel(o.e.days)}` : "One time"}
-                {o.cancelled && <> · <span className="pill">Time off</span></>}{o.note ? " · " + o.note : ""}</div></div>);
+            <div key={o.owner + o.e.id + o.start} className={`occ tinted${look.tint(o)}${o.cancelled ? " cancel" : ""}`}><div className="range">{range(o.start, o.end)}</div><div className="dur">{dur(o.end - o.start)}</div>
+              <div className="meta">{pname(o)}{by(o)}{!ro && <> · {o.e.kind === "weekly" ? `Repeats ${daysLabel(o.e.days)}` : "One time"}</>}
+                {o.cancelled && <> · <span className="pill">{ro ? "Caregiver unavailable" : "Time off"}</span></>}{o.note ? " · " + o.note : ""}</div></div>);
         }) : <p className="hint">Nothing scheduled.</p>}</>}
     </div>
   );

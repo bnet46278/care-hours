@@ -1,4 +1,4 @@
-// What's on screen: the tab, the period, the patient filter, and the choices remembered on this device.
+// What's on screen: the tab, the period, the patient (or caregiver) filter, and the choices remembered on this device.
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { getLS, setLS, LS } from "./lib/storage.js";
 import { maxAhead } from "./lib/period.js";
@@ -7,9 +7,17 @@ import { samePerson } from "./lib/util.js";
 const UiCtx = createContext(null);
 export const useUi = () => useContext(UiCtx);
 
+// Views:
+//   "mine"    the Care Hours tab for caregivers: your clock, shifts and schedule
+//   "all"     the Care Hours tab for payers: what caregivers share with you
+//   "shared"  the Caregivers tab for a caregiver who also has hours shared with them
+//   "people"  the Patients tab (caregivers)    "ppeople" the Caregivers tab (payers)
+//   "msgs"    a conversation, opened from a card
 export function UiProvider({ children }) {
-  const [view, setView] = useState("mine");              // "mine" (Care Hours tab) | "people" (Patients tab)
+  const [view, setViewRaw] = useState("mine");
   const [myPatient, setMyPatient] = useState("all");     // "all", or a patient (samePerson form)
+  const [sharedCaregiver, setSharedCaregiver] = useState("all");   // payers: "all", or a caregiver's id
+  const [chatWith, setChatWith] = useState(null);       // id of the person whose conversation is open
   const [rangeMode, setRangeModeRaw] = useState(() => ["week", "2weeks", "month"].includes(getLS(LS.range)) ? getLS(LS.range) : "week");
   const [offset, setOffset] = useState(0);              // 0 = the current period
   const [show, setShowRaw] = useState(() => ({ shifts: getLS(LS.show) !== "sched", sched: getLS(LS.show) !== "shifts" }));
@@ -22,9 +30,13 @@ export function UiProvider({ children }) {
   useEffect(() => setLS(LS.schedOpen, schedOpen ? "1" : "0"), [schedOpen]);
 
   const value = useMemo(() => ({
-    view, myPatient, rangeMode, offset, showShifts: show.shifts, showSched: show.sched, selDay, listOpen, schedOpen, draftPerson,
-    setView: v => { setView(v); setOffset(0); setSelDay(null); },
-    setMyPatient, setOffset, setSelDay, setDraftPerson,
+    view, myPatient, sharedCaregiver, chatWith, rangeMode, offset, showShifts: show.shifts, showSched: show.sched, selDay, listOpen, schedOpen, draftPerson,
+    // Payer screens: view only.
+    readOnly: view === "all" || view === "shared" || view === "ppeople",
+    setView: v => { setViewRaw(v); setOffset(0); setSelDay(null); },
+    // Only changes the view (keeps the period), for following who's signed in.
+    fitView: v => setViewRaw(v),
+    setMyPatient, setSharedCaregiver, setChatWith, setOffset, setSelDay, setDraftPerson,
     toggleList: () => setListOpen(o => !o),
     toggleSched: () => setSchedOpen(o => !o),
     setRangeMode: m => { setRangeModeRaw(m); setLS(LS.range, m); setOffset(0); setSelDay(null); },
@@ -40,7 +52,7 @@ export function UiProvider({ children }) {
     }),
     // The patient filter. Time off isn't for one patient, so it always shows.
     forMyPatient: x => myPatient === "all" || x.kind === "off" || samePerson(x.person) === myPatient,
-  }), [view, myPatient, rangeMode, offset, show, selDay, listOpen, schedOpen, draftPerson]);
+  }), [view, myPatient, sharedCaregiver, chatWith, rangeMode, offset, show, selDay, listOpen, schedOpen, draftPerson]);
 
   return <UiCtx.Provider value={value}>{children}</UiCtx.Provider>;
 }

@@ -3,6 +3,8 @@ import { useState } from "react";
 import { useData, clientOf, liveCards, matchPatient, pc } from "../store.jsx";
 import { useUi } from "../ui.jsx";
 import { usePeriod } from "../usePeriod.js";
+import { useOnline } from "../online.jsx";
+import { useLook } from "../look.jsx";
 import { offsetFor, periodWords } from "../lib/period.js";
 import { addDays, dateVal, dayFmt, dur, endOf, newId, sameDay, samePerson, tFmt, tidyName, timeVal, HOUR } from "../lib/util.js";
 import PatientSelect from "./PatientSelect.jsx";
@@ -11,11 +13,14 @@ export default function WorkedCard() {
   const { data, removeShift } = useData();
   const ui = useUi();
   const { R, inRange } = usePeriod();
+  const on = useOnline();
+  const look = useLook();
+  const ro = look.ro;
   const [form, setForm] = useState(null);       // { shift } (null shift = a new one)
   const [confirm, setConfirm] = useState(null);
   const [dl, setDl] = useState({ open: false, busy: false, err: "" });
   const words = periodWords(ui.rangeMode, ui.offset);
-  const patientName = ui.myPatient === "all" ? "" : (inRange.find(s => samePerson(s.person) === ui.myPatient)?.person
+  const patientName = ro || ui.myPatient === "all" ? "" : (inRange.find(s => samePerson(s.person) === ui.myPatient)?.person
     || liveCards(data).find(c => samePerson(c.person) === ui.myPatient)?.person || ui.myPatient);
 
   const list = [...inRange].sort((a, b) => b.start - a.start);
@@ -24,13 +29,13 @@ export default function WorkedCard() {
 
   // Downloads cover the finished shifts in the period on screen, for the patient picked.
   function exportData() {
-    const rows = inRange.filter(s => s.end).sort((a, b) => a.start - b.start);
+    const rows = inRange.filter(s => s.end).sort((a, b) => a.start - b.start).map(s => ({ ...s, person: look.patientName(s) }));
     const slug = patientName ? patientName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") + "-" : "";
     const period = ui.rangeMode === "month" ? `month-${dateVal(R.start).slice(0, 7)}` : ui.rangeMode === "2weeks" ? `2-weeks-of-${dateVal(R.start)}` : `week-of-${dateVal(R.start)}`;
     return { rows, file: `care-hours-${slug}${period}` };
   }
   const clientNameOf = person => {
-    const c = liveCards(data).find(x => samePerson(x.person) === samePerson(person));
+    const c = [...liveCards(data), ...data.memberCards, ...on.sharedCards].find(x => samePerson(x.person) === samePerson(person));
     const cl = c && clientOf(data, c);
     return cl && cl.name ? cl.name : "";
   };
@@ -46,7 +51,8 @@ export default function WorkedCard() {
     }
   }
 
-  const empty = patientName ? <>No shifts for {patientName} {words}.</>
+  const empty = ro ? (on.sharedErr || <>No shifts recorded {words}.</>)
+    : patientName ? <>No shifts for {patientName} {words}.</>
     : ui.offset === 0 ? <>No shifts yet {words}. Tap <b>Clock in</b> when you start, or add a shift you forgot to record.</>
     : <>No shifts recorded {words}.</>;
 
@@ -55,7 +61,7 @@ export default function WorkedCard() {
       <div className="loghead">
         <button type="button" className="collapse inline" aria-expanded={ui.listOpen} onClick={ui.toggleList}><h2>Worked</h2><span className="chev" aria-hidden="true"></span></button>
         <div className="tools">
-          <button className="ghost" onClick={() => setForm({ shift: null })}>+ Add a missed shift</button>
+          {!ro && <button className="ghost" onClick={() => setForm({ shift: null })}>+ Add a missed shift</button>}
           <button className="ghost" aria-expanded={dl.open} onClick={() => setDl({ open: !dl.open, busy: false, err: "" })}>Download</button>
         </div>
       </div>
@@ -71,9 +77,9 @@ export default function WorkedCard() {
       <div hidden={!ui.listOpen}>
         {!list.length ? <div className="empty">{empty}</div> : (
           <div className="log">{[...groups.values()].map(g => (
-            <div key={g[0].id} className="group">
+            <div key={(g[0].owner || "") + g[0].id} className="group">
               <div className="grouphead"><span className="label">{dayFmt.format(new Date(g[0].start))}</span><span>{dur(g.reduce((a, s) => a + (endOf(s) - s.start), 0))}</span></div>
-              {g.map(s => <ShiftRow key={s.id} s={s} confirming={confirm === s.id} onConfirm={setConfirm}
+              {g.map(s => <ShiftRow key={(s.owner || "") + s.id} s={s} look={look} confirming={confirm === s.id} onConfirm={setConfirm}
                 onEdit={() => setForm({ shift: s })} onDelete={() => { setConfirm(null); removeShift(s.id); }} />)}
             </div>))}</div>)}
       </div>
@@ -81,14 +87,16 @@ export default function WorkedCard() {
   );
 }
 
-function ShiftRow({ s, confirming, onConfirm, onEdit, onDelete }) {
+function ShiftRow({ s, look, confirming, onConfirm, onEdit, onDelete }) {
+  const ro = look.ro;
   const st = new Date(s.start), live = !s.end, en = live ? null : new Date(s.end);
   const range = `${tFmt.format(st)} – ${live ? "now" : tFmt.format(en)}${en && !sameDay(st, en) ? " (next day)" : ""}`;
   return (
-    <div className={`shift${live ? " live" : ""}${s.person ? " tinted" + pc(s.person) : ""}`}>
+    <div className={`shift${live ? " live" : ""}${s.person ? " tinted" + look.tint(s) : ""}`}>
       <div className="range">{range}</div><div className="dur">{dur(endOf(s) - s.start)}</div>
-      <div className="meta">{s.person ? <><span className="dot"></span><b>{s.person}</b></> : "No patient"}{s.note ? " · " + s.note : ""}</div>
-      <div className="acts">{!live && <><button className="link" onClick={onEdit}>Edit</button>
+      <div className="meta">{!s.person ? "No patient" : ro ? <look.PatientTag name={look.patientName(s)} /> : <><span className="dot"></span><b>{s.person}</b></>}
+        {ro && <> · <look.CaregiverTag id={s.owner} before="by " /></>}{s.note ? " · " + s.note : ""}{s.failed ? " · Not saved online" : ""}</div>
+      <div className="acts">{!live && !ro && <><button className="link" onClick={onEdit}>Edit</button>
         <button className="link danger" onClick={() => onConfirm(s.id)}>Delete</button></>}</div>
       {confirming && <div className="confirm"><span>Delete this shift?</span>
         <button className="link danger" onClick={onDelete}>Delete</button>

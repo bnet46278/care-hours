@@ -34,7 +34,7 @@ It works two ways:
 | `manifest.json`, `*.png` | The home-screen name and icon |
 | `tests/` | Automated Playwright tests. See `tests/README.md` |
 | `tests-ts/` | The same tests in TypeScript. See `tests-ts/README.md` |
-| `react/` | A React version of the app (on this device only for now). See `react/README.md` |
+| `react/` | A React version of the app, with sign-in, sync, sharing and the payer screens. See `react/README.md` |
 
 The scripts are plain browser scripts with no build step. They share one set of names, so the order they're listed in `index.html` matters: helpers first, `app.js` last.
 

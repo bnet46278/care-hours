@@ -17,7 +17,8 @@ self.addEventListener("install", event => {
 self.addEventListener("activate", event => {
   event.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k))))
+      // Only this app's own old copies: the React version (react/) keeps its own.
+      .then(keys => Promise.all(keys.filter(k => k.startsWith("care-hours-v") && k !== VERSION).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });

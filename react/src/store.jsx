@@ -1,5 +1,5 @@
 // What the app knows: shifts, the schedule, patient cards and clients. Every change is saved on this device.
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { loadAll, saveAll, normShift, normSched, normCard, normClient, colorIndex, renameColor, LS } from "./lib/storage.js";
 import { newId, samePerson, tidyName } from "./lib/util.js";
 
@@ -26,13 +26,17 @@ export const liveCards = d => d.pcards.filter(c => !c.deleted).sort((a, b) => a.
 export const mine = d => d.shifts.filter(s => !s.deleted);
 export const liveSched = d => d.sched.filter(e => !e.deleted);
 export const activeShift = d => mine(d).filter(s => !s.end).sort((a, b) => b.start - a.start)[0];
-// The patient list (cards). Patients are picked from this list everywhere.
-export const patientList = d => liveCards(d).map(c => c.person);
+// The patient list: your own cards first, then cards other caregivers added you to; one entry per patient.
+export function patientList(d) {
+  const out = new Map();
+  for (const c of [...liveCards(d), ...d.memberCards]) if (!out.has(samePerson(c.person))) out.set(samePerson(c.person), c.person);
+  return [...out.values()].sort((a, b) => a.localeCompare(b));
+}
 // Every patient name you've used (cards, schedule, shifts), for the Show picker and colors. The card's spelling wins.
 export function patients(d) {
   const m = new Map();
   const named = [...liveSched(d).filter(e => e.kind !== "off").map(e => ({ person: e.person, at: e.updatedAt })),
-    ...mine(d).map(s => ({ person: s.person, at: s.start })),
+    ...mine(d).map(s => ({ person: s.person, at: s.start })), ...d.memberCards.map(c => ({ person: c.person, at: Infinity })),
     ...liveCards(d).map(c => ({ person: c.person, at: Infinity }))].sort((a, b) => a.at - b.at);
   for (const x of named) if (samePerson(x.person)) m.set(samePerson(x.person), x.person.trim());
   return [...m.values()].sort((a, b) => a.localeCompare(b));
@@ -46,6 +50,7 @@ export function clientOf(d, c) {
   if (c.clientId) {
     const own = d.pclients.find(x => x.id === c.clientId && !x.deleted);
     if (own) return own;
+    if (d.sharedClients[c.clientId]) return d.sharedClients[c.clientId];
   }
   if (c.payerSame) return { id: null, name: c.person, address: c.address, email: c.email, phone: c.phone, legacy: true };
   if (c.payerName || c.payerEmail || c.payerPhone || c.payerAddress)
@@ -55,8 +60,12 @@ export function clientOf(d, c) {
 
 // Every patient name already used on a shift or the schedule gets a card, so it stays in the list.
 // A patient whose card was removed isn't brought back.
+// Signed in, this waits until the cards shared with you have loaded once (d.waitCards): a patient renamed on
+// another device can reach this one's shifts before the card it's on does, and would otherwise get a second card.
 function withCards(d) {
-  const have = new Set(d.pcards.map(c => samePerson(c.person)));
+  if (d.waitCards) return d;
+  // Patients on a card another caregiver added you to don't need a card of your own.
+  const have = new Set([...d.pcards, ...d.memberCards].map(c => samePerson(c.person)));
   const used = new Set([...mine(d), ...liveSched(d).filter(e => e.kind !== "off")].map(x => samePerson(x.person)).filter(Boolean));
   let pcards = d.pcards;
   for (const name of patients(d)) {
@@ -69,20 +78,35 @@ function withCards(d) {
   return pcards === d.pcards ? d : { ...d, pcards };
 }
 
+export const emptyData = () => ({ shifts: [], sched: [], pcards: [], pclients: [], memberCards: [], sharedClients: {}, waitCards: false });
+
 export function DataProvider({ children }) {
-  const [data, setData] = useState(() => withCards(loadAll()));
+  // The latest data is kept in a ref too, so syncing (which runs over several awaits) always reads what's current.
+  const ref = useRef(null);
+  if (!ref.current) ref.current = withCards({ ...emptyData(), ...loadAll() });
+  const [data, setData] = useState(ref.current);
   useEffect(() => { saveAll(data); }, [data]);
   // Another tab of Care Hours (classic or React) changed something: load it here too.
   useEffect(() => {
     const keys = new Set([LS.shifts, LS.sched, LS.patients, LS.clients]);
-    const onStorage = e => { if (keys.has(e.key)) setData(withCards(loadAll())); };
+    const onStorage = e => {
+      if (!keys.has(e.key)) return;
+      ref.current = withCards({ ...ref.current, ...loadAll() });
+      setData(ref.current);
+    };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
   }, []);
 
   const actions = useMemo(() => {
-    const update = fn => setData(d => withCards(fn(d)));
+    const update = fn => {
+      const next = withCards(fn(ref.current));
+      if (next !== ref.current) { ref.current = next; setData(next); }
+    };
     return {
+      // For syncing: read the latest data, and change it with a function of it.
+      getData: () => ref.current,
+      apply: update,
       putShift: s => update(d => ({ ...d, shifts: upsert(d.shifts, stamp(normShift(s))) })),
       // Keep a marker so other devices learn about the delete, but drop the note.
       removeShift: id => update(d => {
@@ -90,6 +114,16 @@ export function DataProvider({ children }) {
         return s ? { ...d, shifts: upsert(d.shifts, stamp({ ...s, deleted: true, note: "" })) } : d;
       }),
       putSched: e => update(d => ({ ...d, sched: upsert(d.sched, stamp(normSched(e))) })),
+      // This device's own shifts, schedule and cards for a patient get a new name (the card itself is someone else's).
+      renameLocal: (was, nm) => update(d => {
+        const k = samePerson(was);
+        const ren = x => samePerson(x.person) === k && x.kind !== "off" ? stamp({ ...x, person: nm }) : x;
+        renameColor(k, samePerson(nm));
+        return { ...d, shifts: d.shifts.map(ren), sched: d.sched.map(ren), pcards: d.pcards.map(ren) };
+      }),
+      putClient: c => update(d => ({ ...d, pclients: upsert(d.pclients, stamp(normClient(c))) })),
+      // Signing out: nothing of the account stays on this device.
+      reset: () => update(() => emptyData()),
       removeSched: id => update(d => {
         const e = d.sched.find(x => x.id === id);
         return e ? { ...d, sched: upsert(d.sched, stamp({ ...e, deleted: true, note: "" })) } : d;
@@ -104,7 +138,8 @@ export function DataProvider({ children }) {
       saveCard: (prev, c, cl) => update(d => {
         let { pclients, pcards, shifts, sched } = d;
         let clientId = null;
-        if (cl && (cl.name || cl.address || cl.email || cl.phone)) {
+        if (cl && cl.id !== undefined) clientId = cl.id;   // already worked out (signed in: maybe someone else's client)
+        else if (cl && (cl.name || cl.address || cl.email || cl.phone)) {
           const cur = prev && prev.clientId ? pclients.find(x => x.id === prev.clientId) : null;
           clientId = cur ? cur.id : "c-" + newId();
           pclients = upsert(pclients, stamp(normClient({ ...(cur || {}), ...cl, id: clientId, updatedAt: cur ? cur.updatedAt : 0 })));

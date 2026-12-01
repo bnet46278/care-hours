@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useData, liveSched, matchPatient, mine, pc } from "../store.jsx";
 import { useUi } from "../ui.jsx";
 import { usePeriod } from "../usePeriod.js";
+import { useLook, cc } from "../look.jsx";
 import { occurrences, schedHours } from "../lib/schedule.js";
 import { maxAhead, offsetFor, periodWords } from "../lib/period.js";
 import { addDays, dateVal, dayFmt, dayShort, daysLabel, dur, endOf, newId, parseDate, sameDay, samePerson, shortFmt, tFmt, tidyName, timeLabel, timeVal, WEEK_ORDER } from "../lib/util.js";
@@ -188,10 +189,48 @@ function PlanForm({ kind, entry, onClose }) {
           <div className="field"><label className="label" htmlFor="pUntil">To</label><input type="date" id="pUntil" value={v.untilDate} onChange={set("untilDate")} /></div></div>
         <label className="checkline"><input type="checkbox" checked={v.allDay} onChange={set("allDay")} /> All day</label>
         {!v.allDay && times("Starting at (first day)", "Back at (last day)")}
-        <p className="hint">Scheduled shifts during time off are skipped.</p></>}
+        <p className="hint">Scheduled shifts during time off are skipped. People you share with see only that you're unavailable.</p></>}
       <div className="err" role="alert">{err}</div>
       <div className="formacts"><button className="btn" type="submit">{entry ? "Save changes" : "Add to schedule"}</button>
         <button className="ghost" type="button" onClick={onClose}>Cancel</button></div>
     </form>
   );
+}
+
+// Payer screens: the schedule caregivers share, day by day, view only. Time off shows as "unavailable".
+export function SharedPlanCard() {
+  const ui = useUi();
+  const look = useLook();
+  const { R, occ } = usePeriod();
+  const groups = R.days.map(d => {
+    const ds = d.getTime(), de = addDays(d, 1).getTime();
+    const items = occ.filter(o => o.kind === "off" ? (o.start < de && o.end > ds) : sameDay(new Date(o.start), d));
+    if (!items.length) return null;
+    const h = schedHours(items.filter(o => o.kind !== "off"));
+    return (
+      <div key={ds} className="group"><div className="grouphead"><span className="label">{dayFmt.format(d)}</span><span>{h ? dur(h) : ""}</span></div>
+        {items.map(o => {
+          const key = o.owner + o.e.id + o.start;
+          if (o.kind === "off") {
+            const a = Math.max(o.start, ds), b = Math.min(o.end, de);
+            const range = a === ds && b === de ? "All day" : `${tFmt.format(new Date(a))} – ${b === de ? "midnight" : tFmt.format(new Date(b))}`;
+            return <div key={key} className={`occ off${look.byPatient ? "" : " tinted" + cc(o.owner)}`}><div className="range">{range}</div><div className="dur"></div>
+              <div className="meta">{look.colorCgs ? <look.CaregiverTag id={o.owner} /> : <b>{look.cgName(o.owner)}</b>} unavailable</div><div className="acts"></div></div>;
+          }
+          const en = new Date(o.end);
+          return (
+            <div key={key} className={`occ${o.cancelled ? " cancel" : ""} tinted${look.tint(o)}`}>
+              <div className="range">{tFmt.format(new Date(o.start))} – {tFmt.format(en)}{!sameDay(new Date(o.start), en) ? " (next day)" : ""}</div>
+              <div className="dur">{dur(o.end - o.start)}</div>
+              <div className="meta"><look.PatientTag name={look.patientName(o)} /> · <look.CaregiverTag id={o.owner} before="by " />
+                {o.cancelled && <> · <span className="pill">Caregiver unavailable</span></>}{o.e.note ? " · " + o.e.note : ""}</div>
+              <div className="acts"></div></div>);
+        })}</div>);
+  }).filter(Boolean);
+  return (
+    <section className="plan listcard">
+      <button type="button" className="collapse inline" aria-expanded={ui.schedOpen} onClick={ui.toggleSched}>
+        <h2>Scheduled {periodWords(ui.rangeMode, ui.offset)}</h2><span className="chev" aria-hidden="true"></span></button>
+      <div hidden={!ui.schedOpen}>{groups.length ? <div className="log">{groups}</div> : <div className="empty">Nothing scheduled.</div>}</div>
+    </section>);
 }
