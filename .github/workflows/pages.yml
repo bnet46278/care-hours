@@ -1,0 +1,67 @@
+# Publishes the site on GitHub Pages: the classic app at the top (as it is in the repository), and the React
+# version, built, under react/ (https://bnet46278.github.io/care-hours/react/).
+# Runs on every change to main, after "Bump app version" finishes (its VERSION commit can't start other
+# workflows by itself), and from the Actions tab (Run workflow). Needs Settings -> Pages -> Source: GitHub Actions.
+name: Publish to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_run:
+    workflows: [Bump app version]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One publish at a time; a newer one replaces one that's waiting.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      # Always the latest main, so a publish after "Bump app version" includes the new VERSION.
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: react/package-lock.json
+
+      - name: Build the React version
+        run: |
+          npm ci --prefix react
+          npm run build --prefix react
+
+      - name: Put the site together
+        run: |
+          mkdir _site
+          # The classic app: everything in the repository except what isn't part of the site.
+          rsync -a --exclude '.git' --exclude '.github' --exclude '.claude' --exclude '_site' \
+            --exclude 'react' --exclude 'tests' --exclude 'tests-ts' --exclude 'node_modules' ./ _site/
+          # The React version, built.
+          cp -r react/dist _site/react
+          touch _site/.nojekyll
+
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
