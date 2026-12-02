@@ -35,8 +35,38 @@ for (const role of roles) {
 
     // Only for one role
     if (role === "client") {
-      test("client-only checks go here", async ({ page }) => {
+      test("the caregiver picker shows by default, on the Care Hours tab", async ({ page }) => {
         await page.goto("/");
+        await expect(page.getByRole("tab", { name: "Care Hours" })).toHaveAttribute("aria-selected", "true", { timeout: 15000 });
+        await expect(page.locator("#ownerPick")).toBeVisible();
+      });
+
+      test("the Caregivers tab hides the caregiver picker and Hours by caregiver", async ({ page }) => {
+        await page.goto("/");
+        await expect(page.locator("#ownerPick")).toBeVisible({ timeout: 15000 });
+        await page.getByRole("tab", { name: "Caregivers" }).click();
+        await expect(page.getByRole("tab", { name: "Caregivers" })).toHaveAttribute("aria-selected", "true");
+        await expect(page.locator("#ownerPick")).toBeHidden();
+        await expect(page.getByText("Hours by caregiver")).toBeHidden();
+      });
+    }
+
+    if (role === "caregiver") {
+      test("the patient picker shows by default, on the Care Hours tab", async ({ page }) => {
+        await page.goto("/");
+        await expect(page.getByRole("tab", { name: "Care Hours" })).toHaveAttribute("aria-selected", "true", { timeout: 15000 });
+        await expect(page.locator("#myPatient")).toBeVisible();
+      });
+
+      test("the Patients tab hides the patient picker and Hours by patient, and shows the patients card", async ({ page }) => {
+        await page.goto("/");
+        await expect(page.locator("#myPatient")).toBeVisible({ timeout: 15000 });
+        await expect(page.getByText("Hours by patient")).toBeVisible();
+        await page.getByRole("tab", { name: "Patients" }).click();
+        await expect(page.getByRole("tab", { name: "Patients" })).toHaveAttribute("aria-selected", "true");
+        await expect(page.locator("#myPatient")).toBeHidden();
+        await expect(page.getByText("Hours by patient")).toBeHidden();
+        await expect(page.locator("#patientsCard")).toBeVisible();
       });
     }
   });

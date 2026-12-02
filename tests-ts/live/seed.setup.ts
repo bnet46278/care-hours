@@ -50,4 +50,16 @@ setup("seed the care-hours-test data", async ({ request }) => {
     { owner: caregiver.id, id: "test-client-1", name: "Test Client", email: clientEmail }, "id", false);
   await upsert(caregiver, "patients",
     { owner: caregiver.id, id: "test-patient-1", person: "Test Patient", client_id: "test-client-1" }, "owner,id", false);
+
+  // The caregiver shares that patient's hours with the client, so the client's caregiver picker shows
+  await upsert(caregiver, "shares",
+    { owner: caregiver.id, viewer_email: clientEmail, person: "Test Patient" }, "owner,viewer_email,person", false);
+
+  // A shift for that patient, 9 to 11 today (local time), so the hours boxes have something to show.
+  // Moved to today on every run, so it's always in the week the chart opens on.
+  const start = new Date(); start.setHours(9, 0, 0, 0);
+  const end = new Date(start); end.setHours(11);
+  await upsert(caregiver, "shifts",
+    { owner: caregiver.id, id: "test-shift-1", start_at: start.toISOString(), end_at: end.toISOString(),
+      person: "Test Patient", note: "", deleted: false, updated_at: new Date().toISOString() }, "owner,id", true);
 });
